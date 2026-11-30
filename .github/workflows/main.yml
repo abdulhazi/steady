@@ -1,0 +1,46 @@
+name: Build from zip
+
+on:
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: Path to the project zip in the repo
+        default: steady-android-app.zip
+  push:
+    paths:
+      - '**.zip'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          ZIP="${{ github.event.inputs.zip_path }}"
+          if [ -z "$ZIP" ]; then ZIP=$(ls -t *.zip | head -n 1); fi
+          echo "Using $ZIP"
+          mkdir -p project
+          unzip -q "$ZIP" -d project
+          SETTINGS=$(find project -maxdepth 3 -name settings.gradle.kts | head -n 1)
+          if [ -z "$SETTINGS" ]; then echo "No settings.gradle.kts found"; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steady-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
